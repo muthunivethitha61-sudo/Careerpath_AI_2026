@@ -1,0 +1,1060 @@
+import streamlit as st
+import mysql.connector
+
+# ================= DATABASE CONNECTION =================
+
+def get_connection(dp_password):
+    return mysql.connector.connect(
+        host="localhost",
+        user="root",
+        password=dp_password,
+        database="careerpath_ai"
+    )
+
+
+# ================= CAREER ANALYSIS =================
+
+def get_career_analysis(connection, student_id):
+
+    cursor = connection.cursor(dictionary=True)
+
+    try:
+        cursor.execute("""
+            SELECT *
+            FROM students
+            WHERE student_id = %s
+        """, (student_id,))
+
+        student = cursor.fetchone()
+
+        if not student:
+            return None
+
+        cursor.execute("""
+            SELECT
+                s.skill_id,
+                s.skill_name,
+                ss.proficiency_level,
+                ss.years_experience
+            FROM student_skills ss
+            JOIN skills s
+                ON ss.skill_id = s.skill_id
+            WHERE ss.student_id = %s
+        """, (student_id,))
+
+        student_skills = cursor.fetchall()
+
+        student_skill_ids = {
+            item["skill_id"] for item in student_skills
+        }
+
+        cursor.execute("""
+            SELECT
+                jr.role_id,
+                jr.role_name,
+                jr.role_description,
+                s.skill_id,
+                s.skill_name,
+                rrs.required_level,
+                rrs.importance
+            FROM role_required_skills rrs
+            JOIN job_roles jr
+                ON rrs.role_id = jr.role_id
+            JOIN skills s
+                ON rrs.skill_id = s.skill_id
+            ORDER BY jr.role_id
+        """)
+
+        requirements = cursor.fetchall()
+
+        role_data = {}
+
+        for item in requirements:
+            role = item["role_name"]
+            role_data.setdefault(role, []).append(item)
+
+        recommendations = []
+
+        for role, required in role_data.items():
+
+            matched = [
+                item for item in required
+                if item["skill_id"] in student_skill_ids
+            ]
+
+            missing = [
+                item for item in required
+                if item["skill_id"] not in student_skill_ids
+            ]
+
+            total = len(required)
+
+            score = (
+                len(matched) / total * 100
+                if total else 0
+            )
+
+            recommendations.append({
+                "role": role,
+                "description": required[0]["role_description"],
+                "score": round(score, 2),
+                "matched": matched,
+                "missing": missing
+            })
+
+        recommendations.sort(
+            key=lambda x: x["score"],
+            reverse=True
+        )
+
+        if not recommendations:
+            return None
+
+        best = recommendations[0]
+
+        resources = []
+
+        for item in best["missing"]:
+
+            cursor.execute("""
+                SELECT *
+                FROM learning_resources
+                WHERE skill_id = %s
+            """, (item["skill_id"],))
+
+            resources.extend(cursor.fetchall())
+
+        roadmap = []
+
+        missing_count = len(best["missing"])
+
+        for index, item in enumerate(best["missing"]):
+
+            start_day = index * 30 // missing_count + 1
+            end_day = (index + 1) * 30 // missing_count
+
+            roadmap.append({
+                "start_day": start_day,
+                "end_day": end_day,
+                "skill": item["skill_name"],
+                "priority": item["importance"]
+            })
+
+        return {
+            "student": student,
+            "student_skills": student_skills,
+            "recommendations": recommendations,
+            "best": best,
+            "resources": resources,
+            "roadmap": roadmap
+        }
+
+    finally:
+        cursor.close()
+
+
+# ================= PAGE CONFIGURATION =================
+
+st.set_page_config(
+    page_title="CareerPath AI",
+    page_icon="🎯",
+    layout="wide"
+)
+
+st.title("🎯 CareerPath AI")
+st.subheader("AI-Based Personalized Career Gap Analyzer")
+
+st.sidebar.title("Navigation")
+
+page = st.sidebar.selectbox(
+    "Choose a Page",
+    [
+        "Home",
+        "Student Profile",
+        "Skill Assessment",
+        "Career Analysis",
+        "Learning Roadmap",
+        "Student Performance",
+        "Admin Dashboard"
+        "Learning Progress"
+    ],
+    key="main_navigation"
+)
+
+
+# ================= HOME =================
+
+if page == "Home":
+
+    st.header("Welcome to CareerPath AI")
+
+    st.write(
+        "Your personalized career guidance platform."
+    )
+
+    st.info(
+        "Analyze your skills, discover suitable IT roles "
+        "and build your personalized learning roadmap."
+    )
+
+    st.markdown("""
+    ### Features
+
+    - Student Profile Management
+    - Skill Assessment
+    - Multiple Job Role Recommendations
+    - Career Gap Analysis
+    - Learning Resources
+    - 30-Day Learning Roadmap
+    - Learning Progress Tracking
+    - Student Performance Dashboard
+    - Admin Dashboard
+    """)
+
+
+# ================= STUDENT PROFILE =================
+
+elif page == "Student Profile":
+
+    st.header("👤 Student Profile")
+
+    name = st.text_input(
+        "Enter Student Name",
+        key="student_name"
+    )
+
+    department = st.selectbox(
+        "Department",
+        ["CSE", "IT", "AI & DS", "Other"],
+        key="student_department"
+    )
+
+    year = st.number_input(
+        "Graduation Year",
+        min_value=2026,
+        max_value=2035,
+        value=2028,
+        key="graduation_year"
+    )
+
+    password = st.text_input(
+        "MySQL Password",
+        type="password",
+        key="profile_password"
+    )
+
+    if st.button("Submit Profile"):
+
+        if not name.strip() or not password:
+            st.warning("Please enter all required details.")
+
+        else:
+
+            connection = None
+            cursor = None
+
+            try:
+                connection = get_connection(dp_password)
+                cursor = connection.cursor()
+
+                cursor.execute("""
+                    INSERT INTO students
+                    (student_name, department, graduation_year)
+                    VALUES (%s, %s, %s)
+                """, (name.strip(), department, year))
+
+                connection.commit()
+
+                st.success(
+                    "Student Profile Saved Successfully!"
+                )
+
+            except mysql.connector.Error as error:
+                st.error(f"Database Error: {error}")
+
+            finally:
+                if cursor:
+                    cursor.close()
+
+                if connection and connection.is_connected():
+                    connection.close()
+
+
+# ================= SKILL ASSESSMENT =================
+
+elif page == "Skill Assessment":
+
+    st.header("🧠 Skill Assessment")
+
+    st.write("Select your skills and proficiency levels.")
+
+    password = st.text_input(
+        "Enter MySQL Password",
+        type="password",
+        key="skill_password"
+    )
+
+    if password:
+
+        connection = None
+        cursor = None
+
+        try:
+            connection = get_connection(dp_password)
+            cursor = connection.cursor()
+
+            # Get students with their departments
+            cursor.execute("""
+                SELECT student_id, student_name, department
+                FROM students
+                ORDER BY student_name
+            """)
+
+            students = cursor.fetchall()
+
+            if not students:
+                st.warning("Please create a Student Profile first.")
+
+            else:
+
+                student_options = {
+                    f"{name} (ID: {student_id})": (
+                        student_id, department
+                    )
+                    for student_id, name, department in students
+                }
+
+                selected_student = st.selectbox(
+                    "Select Student",
+                    list(student_options.keys()),
+                    key="assessment_student"
+                )
+
+                student_id, department = student_options[
+                    selected_student
+                ]
+
+                st.info(f"Selected Department: {department}")
+
+                # Get department-wise skills
+                cursor.execute("""
+                    SELECT s.skill_id, s.skill_name
+                    FROM skills s
+                    INNER JOIN skill_department sd
+                    ON s.skill_id = sd.skill_id
+                    WHERE sd.department = %s
+                    ORDER BY s.skill_name
+                """, (department,))
+
+                skills = cursor.fetchall()
+
+                if not skills:
+                    st.warning(
+                        "No skills found for this department."
+                    )
+
+                else:
+
+                    skill_options = {
+                        skill_name: skill_id
+                        for skill_id, skill_name in skills
+                    }
+
+                    st.success(
+                        f"{len(skills)} skills available for {department}"
+                    )
+
+                    selected_skills = st.multiselect(
+                        "Select Your Skills",
+                        list(skill_options.keys()),
+                        key=f"assessment_skills_{student_id}"
+                    )
+
+                    proficiency_levels = {}
+
+                    for skill in selected_skills:
+
+                        proficiency_levels[skill] = st.selectbox(
+                            f"{skill} - Proficiency Level",
+                            [
+                                "Beginner",
+                                "Intermediate",
+                                "Advanced"
+                            ],
+                            key=f"level_{student_id}_{skill}"
+                        )
+
+                    if st.button("Save Skill Assessment"):
+
+                        if not selected_skills:
+                            st.warning(
+                                "Please select at least one skill."
+                            )
+
+                        else:
+
+                            for skill in selected_skills:
+
+                                skill_id = skill_options[skill]
+                                level = proficiency_levels[skill]
+
+                                cursor.execute("""
+                                    SELECT student_skill_id
+                                    FROM student_skills
+                                    WHERE student_id = %s
+                                    AND skill_id = %s
+                                """, (student_id, skill_id))
+
+                                existing = cursor.fetchone()
+
+                                if existing:
+
+                                    cursor.execute("""
+                                        UPDATE student_skills
+                                        SET proficiency_level = %s
+                                        WHERE student_skill_id = %s
+                                    """, (
+                                        level,
+                                        existing[0]
+                                    ))
+
+                                else:
+
+                                    cursor.execute("""
+                                        INSERT INTO student_skills
+                                        (
+                                            student_id,
+                                            skill_id,
+                                            proficiency_level,
+                                            years_experience
+                                        )
+                                        VALUES (%s, %s, %s, %s)
+                                    """, (
+                                        student_id,
+                                        skill_id,
+                                        level,
+                                        0.0
+                                    ))
+
+                            connection.commit()
+
+                            st.success(
+                                "Skills Saved Successfully!"
+                            )
+
+        except mysql.connector.Error as error:
+
+            st.error(f"Database Error: {error}")
+
+        finally:
+
+            if cursor:
+                cursor.close()
+
+            if connection and connection.is_connected():
+                connection.close()
+
+# ================= CAREER ANALYSIS =================
+
+elif page == "Career Analysis":
+
+    st.header("📊 Career Analysis Dashboard")
+
+    password = st.text_input(
+        "Enter MySQL Password",
+        type="password",
+        key="analysis_password"
+    )
+
+    if password:
+
+        connection = None
+        cursor = None
+
+        try:
+            connection = get_connection(dp_password)
+            cursor = connection.cursor()
+
+            cursor.execute("""
+                SELECT student_id, student_name
+                FROM students
+            """)
+
+            students = cursor.fetchall()
+
+            if students:
+
+                student_options = {
+                    f"{name} (ID: {student_id})": student_id
+                    for student_id, name in students
+                }
+
+                selected_student = st.selectbox(
+                    "Select Student",
+                    list(student_options.keys()),
+                    key="analysis_student"
+                )
+
+                if st.button("Analyze My Career"):
+
+                    student_id = student_options[selected_student]
+
+                    result = get_career_analysis(
+                        connection,
+                        student_id
+                    )
+
+                    if result:
+
+                        st.success("Career Analysis Completed!")
+
+                        st.subheader("👤 Student Profile")
+                        st.write(result["student"])
+
+                        st.subheader("🧠 Your Skills")
+                        st.write(result["student_skills"])
+
+                        st.subheader("💼 Job Role Recommendations")
+
+                        for role in result["recommendations"]:
+
+                            st.write("###", role["role"])
+
+                            st.write(
+                                role["description"] or
+                                "Description not available."
+                            )
+
+                            st.progress(role["score"] / 100)
+
+                            st.write(
+                                f"Skill Match: {role['score']}%"
+                            )
+
+                            st.write(
+                                "Matched Skills:",
+                                [x["skill_name"] for x in role["matched"]]
+                            )
+
+                            st.write(
+                                "Missing Skills:",
+                                [x["skill_name"] for x in role["missing"]]
+                            )
+
+                            st.divider()
+
+                        st.subheader("📊 Skill Gap Visualization")
+
+                        matched_count = len(result["best"]["matched"])
+                        missing_count = len(result["best"]["missing"])
+
+                        chart_data = {
+                            "Skill Status": [
+                                "Matched Skills",
+                                "Missing Skills"
+                            ],
+                            "Count": [
+                                matched_count,
+                                missing_count
+                            ]
+                        }
+
+                        st.bar_chart(
+                            chart_data,
+                            x="Skill Status",
+                            y="Count"
+                        )
+
+                        st.subheader("📈 Job Role Comparison")
+
+                        role_chart_data = {
+                            "Job Role": [
+                                r["role"]
+                                for r in result["recommendations"]
+                            ],
+                            "Match Percentage": [
+                                r["score"]
+                                for r in result["recommendations"]
+                            ]
+                        }
+
+                        st.bar_chart(
+                            role_chart_data,
+                            x="Job Role",
+                            y="Match Percentage"
+                        )
+
+                        st.subheader("🏆 Best Matching Job Role")
+
+                        st.success(result["best"]["role"])
+
+                        st.metric(
+                            "Skill Match Percentage",
+                            f"{result['best']['score']}%"
+                        )
+
+                        st.subheader("📚 Learning Resources")
+
+                        if result["resources"]:
+
+                            for resource in result["resources"]:
+
+                                st.write(
+                                    "**Resource:**",
+                                    resource.get("resource_title", "N/A")
+                                )
+
+                                st.write(
+                                    "**URL:**",
+                                    resource.get("resource_url", "N/A")
+                                )
+
+                                st.divider()
+
+                        else:
+                            st.info(
+                                "No learning resources found "
+                                "for the missing skills."
+                            )
+
+                        st.subheader("📅 30-Day Learning Roadmap")
+
+                        if result["roadmap"]:
+
+                            for item in result["roadmap"]:
+
+                                st.write(
+                                    f"Day {item['start_day']} - "
+                                    f"{item['end_day']}: "
+                                    f"{item['skill']} "
+                                    f"(Priority: {item['priority']})"
+                                )
+
+                        else:
+                            st.success("No skill gaps found!")
+
+                    else:
+                        st.warning("No job role requirements found.")
+
+            else:
+                st.warning("Please create a Student Profile first.")
+
+        except Exception as error:
+            st.error(f"Analysis Error: {error}")
+
+        finally:
+            if cursor:
+                cursor.close()
+
+            if connection and connection.is_connected():
+                connection.close()
+
+
+# ================= LEARNING ROADMAP =================
+
+elif page == "Learning Roadmap":
+
+    st.header("📅 Learning Progress Dashboard")
+
+    password = st.text_input(
+        "Enter MySQL Password",
+        type="password",
+        key="progress_password"
+    )
+
+    if password:
+
+        connection = None
+        cursor = None
+
+        try:
+            connection = get_connection(dp_password)
+            cursor = connection.cursor(dictionary=True)
+
+            cursor.execute("""
+                SELECT student_id, student_name
+                FROM students
+                ORDER BY student_id
+            """)
+
+            students = cursor.fetchall()
+
+            if students:
+
+                student_options = {
+                    f"{s['student_name']} (ID: {s['student_id']})":
+                    s['student_id']
+                    for s in students
+                }
+
+                selected = st.selectbox(
+                    "Select Student",
+                    list(student_options.keys()),
+                    key="progress_student"
+                )
+
+                student_id = student_options[selected]
+
+                result = get_career_analysis(
+                    connection,
+                    student_id
+                )
+
+                if result:
+
+                    best = result["best"]
+
+                    st.subheader(
+                        f"Learning Roadmap - {best['role']}"
+                    )
+
+                    all_skills = (
+                        best["matched"] + best["missing"]
+                    )
+
+                    unique_skills = {
+                        skill["skill_id"]: skill
+                        for skill in all_skills
+                    }
+
+                    skills = list(unique_skills.values())
+
+                    if skills:
+
+                        st.write("### Track Your Skills")
+
+                        completed_count = 0
+
+                        for skill in skills:
+
+                            skill_id = skill["skill_id"]
+
+                            cursor.execute("""
+                                SELECT is_completed
+                                FROM student_learning_progress
+                                WHERE student_id = %s
+                                AND skill_id = %s
+                            """, (student_id, skill_id))
+
+                            record = cursor.fetchone()
+
+                            completed = (
+                                bool(record["is_completed"])
+                                if record else False
+                            )
+
+                            checked = st.checkbox(
+                                skill["skill_name"],
+                                value=completed,
+                                key=f"progress_{student_id}_{skill_id}"
+                            )
+
+                            if checked != completed:
+
+                                if record:
+
+                                    cursor.execute("""
+                                        UPDATE student_learning_progress
+                                        SET is_completed = %s
+                                        WHERE student_id = %s
+                                        AND skill_id = %s
+                                    """, (
+                                        checked,
+                                        student_id,
+                                        skill_id
+                                    ))
+
+                                else:
+
+                                    cursor.execute("""
+                                        INSERT INTO student_learning_progress
+                                        (student_id, skill_id, is_completed)
+                                        VALUES (%s, %s, %s)
+                                    """, (
+                                        student_id,
+                                        skill_id,
+                                        checked
+                                    ))
+
+                                connection.commit()
+
+                            if checked:
+                                completed_count += 1
+
+                        total_skills = len(skills)
+                        pending_count = total_skills - completed_count
+
+                        progress = (
+                            completed_count / total_skills
+                            if total_skills > 0 else 0
+                        )
+
+                        st.divider()
+                        st.subheader("📊 Learning Performance")
+
+                        col1, col2, col3 = st.columns(3)
+
+                        col1.metric("Total Skills", total_skills)
+                        col2.metric("Completed", completed_count)
+                        col3.metric("Pending", pending_count)
+
+                        st.subheader("Overall Progress")
+
+                        st.progress(progress)
+
+                        st.success(
+                            f"Learning Progress: {progress * 100:.1f}%"
+                        )
+
+                        if progress == 1:
+                            st.balloons()
+                            st.success("All Skills Completed!")
+
+                    else:
+                        st.info("No skills available.")
+
+                else:
+                    st.warning("No career analysis available.")
+
+            else:
+                st.warning("Please create a student profile first.")
+
+        except Exception as error:
+            st.error(f"Progress Error: {error}")
+
+        finally:
+            if cursor:
+                cursor.close()
+
+            if connection and connection.is_connected():
+                connection.close()
+                # =====================================================
+# STUDENT PERFORMANCE
+# =====================================================
+
+elif page == "Student Performance":
+
+    st.header("Student Performance Dashboard")
+    st.write("Analyze student skill performance")
+
+    connection = None
+    cursor = None
+
+    try:
+        connection = get_connection(dp_password)
+        cursor = connection.cursor(dictionary=True)
+
+        cursor.execute("""
+            SELECT
+                st.student_id,
+                st.student_name,
+                COUNT(ss.skill_id) AS total_skills
+            FROM students st
+            LEFT JOIN student_skills ss
+                ON st.student_id = ss.student_id
+            GROUP BY st.student_id, st.student_name
+            ORDER BY total_skills DESC
+        """)
+
+        data = cursor.fetchall()
+
+        if data:
+            st.subheader("Student Skill Performance")
+
+            st.dataframe(data, use_container_width=True)
+
+            col1, col2 = st.columns(2)
+
+            with col1:
+                st.metric("Total Students", len(data))
+
+            with col2:
+                st.metric(
+                    "Total Skills Selected",
+                    sum(row["total_skills"] for row in data)
+                )
+
+            st.subheader("Student-wise Skill Count")
+
+            st.bar_chart({
+                row["student_name"]: row["total_skills"]
+                for row in data
+            })
+
+        else:
+            st.info("No student data available")
+
+    except Exception as error:
+        st.error(f"Student Performance Error: {error}")
+
+    finally:
+        if cursor:
+            cursor.close()
+        if connection and connection.is_connected():
+            connection.close()
+
+
+# =====================================================
+# ADMIN DASHBOARD
+# =====================================================
+
+elif page == "Admin Dashboard":
+
+    st.header("Admin Dashboard")
+    st.write("Overall CareerPath AI System Overview")
+
+    connection = None
+    cursor = None
+
+    try:
+        connection = get_connection(dp_password)
+        cursor = connection.cursor(dictionary=True)
+
+        cursor.execute("SELECT COUNT(*) AS total FROM students")
+        total_students = cursor.fetchone()["total"]
+
+        cursor.execute("SELECT COUNT(*) AS total FROM skills")
+        total_skills = cursor.fetchone()["total"]
+
+        cursor.execute("SELECT COUNT(*) AS total FROM job_roles")
+        total_roles = cursor.fetchone()["total"]
+
+        cursor.execute("SELECT COUNT(*) AS total FROM learning_resources")
+        total_resources = cursor.fetchone()["total"]
+
+        col1, col2 = st.columns(2)
+        col3, col4 = st.columns(2)
+
+        with col1:
+            st.metric("Total Students", total_students)
+
+        with col2:
+            st.metric("Total Skills", total_skills)
+
+        with col3:
+            st.metric("Total Job Roles", total_roles)
+
+        with col4:
+            st.metric("Learning Resources", total_resources)
+
+        st.subheader("Department-wise Student Count")
+
+        cursor.execute("""
+            SELECT department,
+                   COUNT(*) AS total_students
+            FROM students
+            GROUP BY department
+            ORDER BY department
+        """)
+
+        department_data = cursor.fetchall()
+
+        if department_data:
+            st.dataframe(
+                department_data,
+                use_container_width=True
+            )
+
+            st.bar_chart({
+                row["department"]: row["total_students"]
+                for row in department_data
+            })
+        else:
+            st.info("No department data available")
+
+        st.success("Admin Dashboard Loaded Successfully!")
+
+    except Exception as error:
+        st.error(f"Admin Dashboard Error: {error}")
+
+    finally:
+        if cursor:
+            cursor.close()
+        if connection and connection.is_connected():
+            connection.close()
+
+
+# =====================================================
+# LEARNING PROGRESS
+# =====================================================
+
+elif page == "Learning Progress":
+
+    st.header("Student Learning Progress")
+    st.write("Track completed skills and learning activities")
+
+    connection = None
+    cursor = None
+
+    try:
+        connection = get_connection(dp_password)
+        cursor = connection.cursor(dictionary=True)
+
+        cursor.execute("""
+            SELECT
+                st.student_name,
+                s.skill_name,
+                slp.is_completed,
+                slp.completed_at
+            FROM student_learning_progress slp
+            LEFT JOIN students st
+                ON st.student_id = slp.student_id
+            LEFT JOIN skills s
+                ON s.skill_id = slp.skill_id
+            ORDER BY st.student_name, s.skill_name
+        """)
+
+        progress_data = cursor.fetchall()
+
+        if progress_data:
+
+            st.subheader("Learning Progress Details")
+
+            st.dataframe(
+                progress_data,
+                use_container_width=True
+            )
+
+            total_records = len(progress_data)
+
+            completed_count = sum(
+                1 for row in progress_data
+                if row["is_completed"] in (1, True)
+            )
+
+            pending_count = total_records - completed_count
+
+            col1, col2, col3 = st.columns(3)
+
+            with col1:
+                st.metric("Total Records", total_records)
+
+            with col2:
+                st.metric("Completed Skills", completed_count)
+
+            with col3:
+                st.metric("Pending Skills", pending_count)
+
+            completion_percentage = (
+                completed_count * 100 / total_records
+            )
+
+            st.subheader("Overall Completion")
+
+            st.progress(completion_percentage / 100)
+
+            st.write(
+                f"Completion Percentage: {completion_percentage:.2f}%"
+            )
+
+        else:
+            st.info("No learning progress records available")
+
+    except Exception as error:
+        st.error(f"Learning Progress Error: {error}")
+
+    finally:
+        if cursor:
+            cursor.close()
+        if connection and connection.is_connected():
+            connection.close()\
