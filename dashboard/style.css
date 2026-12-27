@@ -1,0 +1,130 @@
+/* ================= CAREERPATH AI THEME ================= */
+
+.stApp {
+    background-color: #F4F7FC;
+    color: #172554;
+    font-family: Arial, sans-serif;
+}
+
+/* Main Header */
+.main-title {
+    background: linear-gradient(135deg, #071B3A, #123B70);
+    padding: 28px;
+    border-radius: 15px;
+    color: white;
+    margin-bottom: 25px;
+}
+
+.main-title h1 {
+    color: white;
+    font-size: 34px;
+    font-weight: bold;
+}
+
+.main-title p {
+    color: #DCEBFF;
+    font-size: 16px;
+}
+
+/* Sidebar */
+section[data-testid="stSidebar"] {
+    background-color: #071B3A;
+}
+
+section[data-testid="stSidebar"] * {
+    color: white;
+}
+
+/* Dashboard Cards */
+div[data-testid="stMetric"] {
+    background-color: white;
+    border: 1px solid #DCE5F2;
+    padding: 20px;
+    border-radius: 12px;
+    box-shadow: 0 3px 12px rgba(7, 27, 58, 0.08);
+}
+
+/* Buttons */
+.stButton button {
+    background-color: #123B70;
+    color: white;
+    border-radius: 8px;
+    border: none;
+    padding: 10px 22px;
+    font-weight: bold;
+}
+
+.stButton button:hover {
+    background-color: #2563EB;
+    color: white;
+}
+
+/* Input Fields */
+.stTextInput input,
+.stNumberInput input {
+    border-radius: 8px;
+}
+
+/* Section Headings */
+h1, h2, h3 {
+    color: #071B3A;
+}
+
+/* Data Tables */
+div[data-testid="stDataFrame"] {
+    background-color: white;
+    border-radius: 10px;
+}
+
+/* Info Boxes */
+div[data-testid="stAlert"] {
+    border-radius: 10px;
+}
+/* ================= PROFESSIONAL UI ENHANCEMENTS ================= */
+
+/* Smooth Page Design */
+.stApp {
+    transition: all 0.3s ease;
+}
+
+/* Sidebar Navigation */
+section[data-testid="stSidebar"] {
+    border-right: 2px solid #1E3A5F;
+}
+
+/* Buttons Enhancement */
+.stButton button {
+    transition: all 0.3s ease;
+    box-shadow: 0 3px 8px rgba(7, 27, 58, 0.15);
+}
+
+.stButton button:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 5px 12px rgba(7, 27, 58, 0.2);
+}
+
+/* Input Focus */
+.stTextInput input:focus,
+.stNumberInput input:focus {
+    border: 2px solid #2563EB;
+}
+
+/* Card Enhancement */
+div[data-testid="stMetric"] {
+    transition: transform 0.3s ease;
+}
+
+div[data-testid="stMetric"]:hover {
+    transform: translateY(-4px);
+}
+
+/* Dataframe Styling */
+div[data-testid="stDataFrame"] {
+    border: 1px solid #DCE5F2;
+    padding: 8px;
+}
+
+/* Success Messages */
+div[data-testid="stAlert"] {
+    border-radius: 12px;
+}

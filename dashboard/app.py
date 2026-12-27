@@ -4,7 +4,7 @@ import pandas as pd
 import hashlib
 import secrets
 import hmac
-
+from pathlib import Path
 # =====================================================
 # PAGE CONFIGURATION
 # =====================================================
@@ -14,7 +14,6 @@ st.set_page_config(
     page_icon="🎓",
     layout="wide"
 )
-
 st.markdown("""
 <style>
 
@@ -35,7 +34,7 @@ st.markdown("""
     color: #172b4d !important;
     background-color: white !important;
 }
-}
+
 
 .main-title {
     font-size: 42px;
@@ -680,7 +679,7 @@ elif page == "Skill Assessment":
                                 )
                             )
 
-                    st.success("Skills saved successfully!")
+                    st.session_state["success_message"]="Skills saved successfully!"
 
                     st.rerun()
 
@@ -1345,7 +1344,7 @@ elif page == "Learning Progress":
                     )
                 )
 
-            st.success("Learning progress saved!")
+            st.session_state["success_message"]="Learning progress saved successfully!"
 
             st.rerun()
 
@@ -1471,3 +1470,5 @@ st.sidebar.caption(
 st.caption(
     "CareerPath AI - AI Based Student Career Guidance System"
 )
+if st.session_state.get("success_message"):
+    st.success(st.session_state.pop("success_message"))

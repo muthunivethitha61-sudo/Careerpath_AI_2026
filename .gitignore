@@ -1,0 +1,17 @@
+# Secrets and passwords
+.streamlit/secrets.toml
+.env
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# Virtual environment
+.venv/
+venv/
+
+# Log files
+*.log
+
+# Database backups
+Dump*.sql
