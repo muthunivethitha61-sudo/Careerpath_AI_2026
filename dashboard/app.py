@@ -341,27 +341,26 @@ if not st.session_state.logged_in:
 
         if st.button("Register", key="register_button"):
 
+            email = reg_email.strip().lower()
+            name = reg_name.strip()
+
             if not all([
-                reg_name.strip(),
-                reg_email.strip(),
+                name,
+                email,
                 reg_password,
                 confirm_password
             ]):
-
                 st.warning("Please fill all fields.")
 
-            elif "@" not in reg_email:
-
+            elif "@" not in email:
                 st.warning("Enter a valid email address.")
 
             elif len(reg_password) < 8:
-
                 st.warning(
                     "Password must contain at least 8 characters."
                 )
 
             elif reg_password != confirm_password:
-
                 st.warning("Passwords do not match.")
 
             else:
@@ -374,51 +373,144 @@ if not st.session_state.logged_in:
                     connection = get_connection()
                     cursor = connection.cursor()
 
+                    # Check existing student by email
                     cursor.execute(
                         """
-                        INSERT INTO students
-                        (
-                            student_name,
-                            email,
-                            department,
-                            graduation_year
-                        )
-                        VALUES (%s, %s, %s, %s)
+                        SELECT student_id
+                        FROM students
+                        WHERE LOWER(email) = %s
                         """,
-                        (
-                            reg_name,
-                            reg_email,
-                            reg_department,
-                            int(reg_year)
+                        (email,)
+                    )
+
+                    existing_students = cursor.fetchall()
+
+                    if len(existing_students) > 1:
+
+                        st.error(
+                            "Duplicate student records found. "
+                            "Please contact the administrator."
                         )
-                    )
 
-                    new_student_id = cursor.lastrowid
+                    else:
 
-                    password_hash = hash_password(
-                        reg_password
-                    )
+                        if len(existing_students) == 1:
 
-                    cursor.execute(
-                        """
-                        INSERT INTO student_accounts
-                        (
-                            student_id,
-                            password_hash
-                        )
-                        VALUES (%s, %s)
-                        """,
-                        (
-                            new_student_id,
-                            password_hash
-                        )
-                    )
+                            student_id = existing_students[0][0]
 
-                    connection.commit()
+                            # Check existing login account
+                            cursor.execute(
+                                """
+                                SELECT account_id
+                                FROM student_accounts
+                                WHERE student_id = %s
+                                """,
+                                (student_id,)
+                            )
 
-                    st.success(
-                        "Registration successful! Please login."
-                    )
+                            existing_account = cursor.fetchone()
+
+                            if existing_account:
+                                st.error(
+                                    "This student already has an account. "
+                                    "Please Login."
+                                )
+
+                            else:
+
+                                password_hash = hash_password(
+                                    reg_password
+                                )
+
+                                cursor.execute(
+                                    """
+                                    INSERT INTO student_accounts
+                                    (student_id, password_hash)
+                                    VALUES (%s, %s)
+                                    """,
+                                    (student_id, password_hash)
+                                )
+
+                                connection.commit()
+
+                                st.success(
+                                    "Account created successfully! "
+                                    "Please Login."
+                                )
+
+                        else:
+
+                            # Prevent duplicate student name
+                            cursor.execute(
+                                """
+                                SELECT student_id
+                                FROM students
+                                WHERE LOWER(TRIM(student_name)) = %s
+                                AND department = %s
+                                AND graduation_year = %s
+                                """,
+                                (
+                                    name.lower(),
+                                    reg_department,
+                                    int(reg_year)
+                                )
+                            )
+
+                            duplicate_student = cursor.fetchone()
+
+                            if duplicate_student:
+
+                                st.error(
+                                    "Student record already exists "
+                                    "with another email. "
+                                    "Please contact the administrator."
+                                )
+
+                            else:
+
+                                cursor.execute(
+                                    """
+                                    INSERT INTO students
+                                    (
+                                        student_name,
+                                        email,
+                                        department,
+                                        graduation_year
+                                    )
+                                    VALUES (%s, %s, %s, %s)
+                                    """,
+                                    (
+                                        name,
+                                        email,
+                                        reg_department,
+                                        int(reg_year)
+                                    )
+                                )
+
+                                new_student_id = cursor.lastrowid
+
+                                password_hash = hash_password(
+                                    reg_password
+                                )
+
+                                cursor.execute(
+                                    """
+                                    INSERT INTO student_accounts
+                                    (student_id, password_hash)
+                                    VALUES (%s, %s)
+                                    """,
+                                    (
+                                        new_student_id,
+                                        password_hash
+                                    )
+                                )
+
+                                connection.commit()
+
+                                st.success(
+                                    "Registration successful! "
+                                    "Please login."
+                                )
 
                 except mysql.connector.Error as e:
 
@@ -434,8 +526,6 @@ if not st.session_state.logged_in:
 
                     if connection:
                         connection.close()
-
-    st.stop()
 
 
 # =====================================================
