@@ -573,7 +573,7 @@ student_id = st.session_state.student_id
 # HOME DASHBOARD
 # =====================================================
 
-if page == "Home":
+if page == "Home" and st.session_state.logged_in:
 
     st.title("🎓 Welcome to CareerPath AI")
 
